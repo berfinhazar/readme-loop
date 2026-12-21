@@ -92,3 +92,7 @@ class SecurityTests(unittest.TestCase):
 
     def test_noncredential_labels_are_not_secrets(self):
         self.assertEqual(locations('"secret_file": "Gizli bilgi"'), [])
+
+    def test_documented_turkish_placeholders_are_not_exposures(self):
+        for value in ("buraya-kendi-anahtarin", "LANGSMITH_anahtarın", "OPENAI_anahtarın", "TAVILY_anahtarın", "lsv2_...", "tvly-..."):
+            self.assertEqual(locations("API_KEY=" + value), [], value)

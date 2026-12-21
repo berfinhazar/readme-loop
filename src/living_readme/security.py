@@ -18,6 +18,8 @@ def suspicious(value: str) -> bool:
         return False
     if plain.lower() in {"test-value", "file-value", "injected", "password", "changeme", "your_api_key", "your-api-key"}:
         return False
+    if plain.lower() in {"buraya-kendi-anahtarin", "langsmith_anahtarın", "openai_anahtarın", "tavily_anahtarın", "lsv2_...", "tvly-..."}:
+        return False
     if plain.startswith(("<", "$", "os.", "process.", "env.", "getenv(", "environ", "test-", "fake-", "dummy-")):
         return False
     if any(ch in plain for ch in "()[]"):

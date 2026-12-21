@@ -13,6 +13,7 @@ LABELS = {
     "secret_readme": "Gizli bilgi", "secret_file": "Gizli bilgi",
     "stale_command": "Çalıştırma komutu", "missing_env": "Ortam değişkeni",
     "broken_link": "Yerel bağlantı", "env_ignore": "Git dışlama kuralı", "tracked_env": "İzlenen ayar dosyası",
+    "python_command": "Python çalıştırma yolu",
 }
 
 

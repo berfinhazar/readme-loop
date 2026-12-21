@@ -1,0 +1,62 @@
+name: Readme Loop
+description: README değişikliklerini değerlendirir ve yalnızca taslak öneri PR'ı açar.
+inputs:
+  mode:
+    description: rules veya ai
+    default: rules
+  openai-api-key:
+    description: Yalnızca ai modu için OpenAI API anahtarı
+    required: false
+  model:
+    description: AI düzenleyici model adı
+    default: gpt-4.1-mini
+outputs:
+  changed:
+    description: README için incelenebilir öneri var mı?
+    value: ${{ steps.prepare.outputs.changed }}
+  pull-request-url:
+    description: Oluşturulan veya güncellenen taslak PR
+    value: ${{ steps.proposal.outputs.pull-request-url }}
+runs:
+  using: composite
+  steps:
+    - name: Readme Loop kurulumu
+      shell: bash
+      env:
+        LOOP_ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install -r "$LOOP_ACTION_PATH/requirements.lock" "${LOOP_ACTION_PATH}[ai]"
+    - name: README önerisini değerlendir
+      id: prepare
+      shell: bash
+      env:
+        LOOP_MODE: ${{ inputs.mode }}
+        LOOP_MODEL: ${{ inputs.model }}
+        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        LOOP_REPORT: ${{ runner.temp }}/readme-loop-report
+      run: >-
+        python -m living_readme.automation
+        --repo "$GITHUB_WORKSPACE"
+        --output "$LOOP_REPORT"
+        --mode "$LOOP_MODE"
+        --model "$LOOP_MODEL"
+    - name: Yalnızca README için taslak PR aç
+      id: proposal
+      if: steps.prepare.outputs.changed == 'true'
+      uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
+      with:
+        token: ${{ github.token }}
+        add-paths: README.md
+        branch: readme-loop/suggestions/${{ github.ref_name }}
+        base: ${{ github.ref_name }}
+        title: 'docs: README güncelleme önerisi'
+        commit-message: README güncelleme önerisi eklendi
+        body-path: ${{ runner.temp }}/readme-loop-report/pull-request-body.md
+        draft: always-true
+        delete-branch: false
+    - name: Maskelenmiş inceleme raporunu sakla
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: readme-loop-report
+        path: ${{ runner.temp }}/readme-loop-report/
+        retention-days: 7

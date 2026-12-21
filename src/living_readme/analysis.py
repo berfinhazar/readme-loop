@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import posixpath
 import re
+import shlex
+import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -32,6 +34,7 @@ class Finding:
     old: str = ""
     new: str = ""
     fixable: bool = False
+    line_number: int = 0
 
     def dict(self) -> dict:
         return asdict(self)
@@ -67,7 +70,20 @@ def inventory(root: Path) -> dict:
             match = re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z_0-9]*)\s*=", line)
             if match and match[1] not in env_names:
                 env_names.append(match[1])
-    return {"files": files, "scripts": sorted(scripts), "env_names": env_names, "npm_project": "package.json" in files}
+    renames = {}
+    try:
+        diff = subprocess.run(["git", "-C", str(root), "diff", "--name-status", "-z", "--find-renames", "HEAD^", "HEAD", "--"], capture_output=True, timeout=5, check=False)
+        if diff.returncode == 0:
+            fields = iter(diff.stdout.decode("utf-8", errors="replace").split("\0"))
+            for status in fields:
+                if not status: continue
+                old = next(fields, "")
+                if status.startswith(("R", "C")):
+                    new = next(fields, "")
+                    if status.startswith("R") and new in files: renames[old] = new
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        pass
+    return {"files": files, "scripts": sorted(scripts), "env_names": env_names, "npm_project": "package.json" in files, "renames": renames}
 
 
 def analyze(text: str, facts: dict) -> list[Finding]:
@@ -75,6 +91,27 @@ def analyze(text: str, facts: dict) -> list[Finding]:
     # Inspect fenced and inline code only, not prose containing command names.
     code_regions = re.findall(r"```[^\n]*\n(.*?)```|`([^`\n]+)`", text, re.S)
     commands = "\n".join(a or b for a, b in code_regions)
+    for block in re.finditer(r"```[^\n]*\n(.*?)```", text, re.S):
+        cwd = "."
+        line_number = text[:block.start(1)].count("\n") + 1
+        for offset, line in enumerate(block[1].splitlines()):
+            try: parts = shlex.split(line.strip().removeprefix("$ "), comments=True)
+            except ValueError: continue
+            if not parts: continue
+            if parts[0] == "cd" and len(parts) == 2:
+                cwd = posixpath.normpath(posixpath.join(cwd, parts[1]))
+                continue
+            index = None
+            if parts[0] in {"python", "python3"}: index = 1
+            elif parts[:2] == ["uv", "run"]: index = 3 if len(parts) > 2 and parts[2] in {"python", "python3"} else 2
+            elif parts[:3] in (["poetry", "run", "python"], ["poetry", "run", "python3"]): index = 3
+            if index is None or index >= len(parts) or not parts[index].endswith(".py"): continue
+            old_path = posixpath.normpath(posixpath.join(cwd, parts[index]))
+            if old_path in facts["files"]: continue
+            target = facts.get("renames", {}).get(old_path)
+            fixable = bool(target and target in facts["files"])
+            new_line = line.replace(parts[index], posixpath.relpath(target, cwd), 1) if fixable else ""
+            findings.append(Finding("python_command", f"README.md:{line_number + offset} — Python dosyası bulunamadı: {old_path}." + (f" Son commit Git yeniden adlandırma kanıtı: {target}." if fixable else " Otomatik düzeltme için doğrulanmış yeniden adlandırma kanıtı yok."), line, new_line, fixable, line_number + offset))
     for name in sorted(set(re.findall(r"\bnpm\s+run\s+([\w:.-]+)", commands))):
         if not facts.get("npm_project", bool(facts["scripts"])):
             continue
@@ -123,6 +160,13 @@ def repair(text: str, findings: list[dict]) -> str:
             text = re.sub(r"```[^\n]*\n.*?```|`[^`\n]+`", replace_region, text, flags=re.S)
         elif category == "broken_link":
             text = text.replace(f"]({finding['old']})", f"]({finding['new']})")
+        elif category == "python_command":
+            lines = text.splitlines(keepends=True)
+            index = finding["line_number"] - 1
+            if index < len(lines) and lines[index].rstrip("\r\n") == finding["old"]:
+                ending = "\n" if lines[index].endswith("\n") else ""
+                lines[index] = finding["new"] + ending
+                text = "".join(lines)
         else:
             text = text.rstrip() + f"\n\n### `{finding['new']}`\n\nBu değişken `.env.example` içinde tanımlıdır. Değerini kendi ortamınıza göre ayarlayın.\n"
     return text

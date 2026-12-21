@@ -28,4 +28,4 @@ jobs:
         if: always()
         with:
           name: readme-proposal
-          path: output/ci/
+          path: output/
