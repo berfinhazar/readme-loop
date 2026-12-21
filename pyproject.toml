@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "readme-loop"
+version = "0.1.0"
+description = "Evidence-based README maintenance and secret-exposure checks with LangGraph"
+readme = "README.md"
+license = "MIT"
+authors = [{name = "Berfin Hazar"}]
+requires-python = ">=3.11"
+dependencies = ["langgraph>=1.0,<2", "python-dotenv>=1.0,<2", "markdown-it-py>=3,<5"]
+
+[project.optional-dependencies]
+ai = ["langchain-openai>=1.0,<2"]
+
+[project.scripts]
+living-readme = "living_readme.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/living_readme"]
